@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pathfinding race · CCH visualizer</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#11151f; --ink:#e6e9ef; --muted:#8b93a7; --line:#262b36;
+    --dijkstra:#f5a623; --bidir:#22d3ee; --astar:#e879f9; --cch:#34d399;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,Arial,sans-serif;}
+  .wrap{max-width:1100px;margin:0 auto;padding:18px;}
+  .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .spacer{flex:1;}
+  .title{font-size:18px;font-weight:500;color:#f4f6fb;}
+  .sub{font-size:12px;color:var(--muted);}
+  .pill{font-size:13px;padding:6px 14px;border-radius:999px;border:0.5px solid #2a313f;color:var(--muted);cursor:pointer;background:#161b26;user-select:none;}
+  .pill.on{background:#16324a;color:#bfe9ff;border-color:#2a597e;}
+  .seg{display:flex;border:0.5px solid #2a313f;border-radius:8px;overflow:hidden;}
+  .seg .pill{border:0;border-radius:0;}
+  button{background:#161b26;color:#cfd5e2;border:0.5px solid #2a313f;border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer;}
+  button.run{background:#16324a;color:#bfe9ff;border-color:#2a597e;font-weight:500;}
+  select{background:#161b26;color:#cfd5e2;border:0.5px solid #2a313f;border-radius:8px;padding:7px 10px;font-size:13px;}
+  .headline{display:flex;align-items:baseline;gap:10px;background:var(--panel);border-radius:10px;padding:12px 16px;margin:12px 0;}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}
+  .big{font-size:24px;font-weight:500;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .panel{background:var(--panel);border-radius:10px;padding:8px 10px;}
+  .phead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+  .pname{display:flex;align-items:center;gap:7px;font-size:13px;color:#cfd5e2;}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;}
+  .pcount{font-family:ui-monospace,monospace;font-size:18px;font-weight:500;}
+  canvas{width:100%;display:block;border-radius:6px;background:#0a0d13;cursor:crosshair;}
+  .grid canvas{height:200px;}
+  #cv-big{height:460px;}
+  .algosel{margin-bottom:8px;}
+  .side{background:var(--panel);border-radius:10px;padding:10px 14px;margin-top:12px;}
+  .bar-row{display:flex;align-items:center;gap:8px;margin:6px 0;}
+  .bar-track{flex:1;height:12px;background:#0a0d13;border-radius:6px;overflow:hidden;}
+  .bar-fill{height:100%;width:0;border-radius:6px;}
+  .controls{margin-top:12px;}
+  input[type=range]{flex:1;accent-color:#34d399;}
+  input[type=text]{background:#161b26;color:#cfd5e2;border:0.5px solid #2a313f;border-radius:8px;padding:7px 10px;font-size:13px;}
+  .cap{font-size:13px;color:#aeb6c6;margin-top:8px;min-height:18px;}
+  .loading{padding:40px;text-align:center;color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row">
+    <div>
+      <div class="title">Pathfinding race</div>
+      <div class="sub" id="sub">streets only — the network is the map</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="seg"><span class="pill on" id="view-single">single map</span><span class="pill" id="view-compare">compare</span></div>
+    <div class="seg"><span class="pill on" id="m-fastest">fastest</span><span class="pill" id="m-shortest">shortest</span></div>
+    <select id="preset"></select>
+    <button class="run" id="run">▷ run</button>
+  </div>
+
+  <div class="headline">
+    <span class="sub">CCH explored</span>
+    <span class="mono big" id="hl" style="color:var(--cch)">0</span>
+    <span class="sub" id="vs-label">vs Dijkstra</span>
+    <span class="mono big" id="hr" style="color:var(--dijkstra)">0</span>
+    <span class="spacer"></span>
+    <span class="sub" id="ratio-wrap"><span class="mono big" id="ratio" style="color:#f4f6fb">—</span> fewer</span>
+    <span class="sub" id="agree" style="color:var(--cch);margin-left:10px">✓ same route</span>
+  </div>
+
+  <div class="row" id="routebar" style="margin:-6px 0 8px;gap:18px">
+    <span class="sub">distance&nbsp;<span class="mono" id="route-dist" style="color:#ffd27a;font-size:15px">—</span></span>
+    <span class="sub">time&nbsp;<span class="mono" id="route-time" style="color:#ffd27a;font-size:15px">—</span></span>
+  </div>
+
+  <div id="status" class="loading">loading engine…</div>
+
+  <div id="ui" style="display:none">
+    <div class="row" id="searchrow" style="margin-bottom:8px;display:none">
+      <span class="sub">route:</span>
+      <input type="text" id="from-text" list="streetlist" placeholder="from: street or street, number" style="flex:1;min-width:150px" />
+      <input type="text" id="to-text" list="streetlist" placeholder="to: street or street, number" style="flex:1;min-width:150px" />
+      <button id="go-search">find route</button>
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="labels-toggle" checked style="accent-color:#34d399" /> labels</label>
+      <datalist id="streetlist"></datalist>
+    </div>
+    <div class="cap" id="searchmsg" style="margin:-4px 0 8px;display:none"></div>
+    <div class="row" id="maptools" style="margin-bottom:8px">
+      <span class="sub">view:</span>
+      <button id="zin" aria-label="zoom in">+</button>
+      <button id="zout" aria-label="zoom out">−</button>
+      <button id="rotl" aria-label="rotate left">⟲</button>
+      <button id="rotr" aria-label="rotate right">⟳</button>
+      <button id="resetview">reset</button>
+      <span class="sub">scroll = zoom · drag = pan</span>
+    </div>
+    <div id="bigwrap">
+      <div class="row algosel" id="algosel"></div>
+      <div class="panel"><canvas id="cv-big"></canvas></div>
+    </div>
+    <div class="grid" id="grid" style="display:none"></div>
+
+    <div class="side">
+      <div class="sub" style="margin-bottom:6px;display:flex;justify-content:space-between"><span>nodes visited</span><span style="color:#ffd27a">query time (no instrumentation)</span></div>
+      <div id="bars"></div>
+    </div>
+    <div class="controls row">
+      <button id="back" aria-label="step back">⏮</button>
+      <button id="play" aria-label="play">▶</button>
+      <button id="fwd" aria-label="step forward">⏭</button>
+      <input id="scrub" type="range" min="0" max="1000" value="0" />
+      <span class="mono sub" id="pct" style="min-width:38px;text-align:right">0%</span>
+    </div>
+    <div class="cap" id="cap">Click the map to set the start, click again for the destination — or pick a preset and press run.</div>
+  </div>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
